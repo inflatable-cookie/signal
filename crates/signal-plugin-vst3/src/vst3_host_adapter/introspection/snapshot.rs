@@ -133,6 +133,75 @@ pub(crate) fn metadata_descriptor(metadata: &Vst3ModuleMetadata) -> PluginDescri
     descriptor
 }
 
+const MAX_MODULEINFO_JSON5_DEPTH: usize = 128;
+
+fn check_json5_nesting_depth(input: &str, max_depth: usize) -> Result<(), String> {
+    let bytes = input.as_bytes();
+    let mut index = 0;
+    let mut depth = 0usize;
+
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' | b'\'' => {
+                let quote = bytes[index];
+                index += 1;
+                while index < bytes.len() {
+                    if bytes[index] == b'\\' {
+                        index = (index + 2).min(bytes.len());
+                    } else if bytes[index] == quote {
+                        index += 1;
+                        break;
+                    } else {
+                        index += 1;
+                    }
+                }
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'/') => {
+                index += 2;
+                while index < bytes.len() {
+                    if bytes[index] == b'\n' || bytes[index] == b'\r' {
+                        break;
+                    }
+                    if matches!(bytes.get(index..index + 3), Some([0xe2, 0x80, 0xa8 | 0xa9])) {
+                        index += 3;
+                        break;
+                    }
+                    index += 1;
+                }
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'*') => {
+                index += 2;
+                while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/')
+                {
+                    index += 1;
+                }
+                index = (index + 2).min(bytes.len());
+            }
+            b'{' | b'[' => {
+                depth += 1;
+                if depth > max_depth {
+                    return Err(format!("nesting depth exceeds limit of {max_depth}"));
+                }
+                index += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                index += 1;
+            }
+            _ => {
+                index += 1;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn parse_moduleinfo_json5(contents: &str) -> Result<ModuleInfoDocument, String> {
+    check_json5_nesting_depth(contents, MAX_MODULEINFO_JSON5_DEPTH)?;
+    json5::from_str::<ModuleInfoDocument>(contents).map_err(|error| error.to_string())
+}
+
 pub(crate) fn read_vst3_factory_snapshot(
     bundle_root: &Path,
     platform: Vst3HostPlatform,
@@ -142,7 +211,7 @@ pub(crate) fn read_vst3_factory_snapshot(
         .into_iter()
         .find(|path| path.is_file())
     {
-        match json5::from_str::<ModuleInfoDocument>(&fs::read_to_string(moduleinfo_path)?) {
+        match parse_moduleinfo_json5(&fs::read_to_string(moduleinfo_path)?) {
             Ok(document) => {
                 let vendor = document
                     .factory_info
@@ -197,11 +266,110 @@ pub(crate) fn moduleinfo_declares_component_class(bundle_root: &Path, class_id: 
         .into_iter()
         .find(|path| path.is_file())
         .and_then(|path| fs::read_to_string(path).ok())
-        .and_then(|contents| json5::from_str::<ModuleInfoDocument>(&contents).ok())
+        .and_then(|contents| parse_moduleinfo_json5(&contents).ok())
         .is_some_and(|document| {
             document.classes.into_iter().any(|class| {
                 role_from_category(&class.category) == Vst3FactoryClassRole::Component
                     && class.cid.eq_ignore_ascii_case(class_id)
             })
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_bundle_dir(label: &str) -> std::path::PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time should advance")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "signal-vst3-snapshot-{label}-{}-{stamp}.vst3",
+            std::process::id()
+        ));
+        fs::create_dir_all(dir.join("Contents").join("Resources"))
+            .expect("temp bundle directory should be created");
+        dir
+    }
+
+    #[test]
+    fn json5_depth_guard_rejects_excessive_nesting() {
+        let nested = format!("{}{}", "[".repeat(10_000), "]".repeat(10_000));
+        let error = parse_moduleinfo_json5(&nested)
+            .err()
+            .expect("deeply nested input must fail");
+        assert!(
+            error.contains("nesting depth exceeds limit"),
+            "unexpected error: {error}"
+        );
+
+        let at_limit = format!(
+            "{}{}",
+            "[".repeat(MAX_MODULEINFO_JSON5_DEPTH),
+            "]".repeat(MAX_MODULEINFO_JSON5_DEPTH)
+        );
+        assert!(check_json5_nesting_depth(&at_limit, MAX_MODULEINFO_JSON5_DEPTH).is_ok());
+
+        let over_limit = format!(
+            "{}{}",
+            "[".repeat(MAX_MODULEINFO_JSON5_DEPTH + 1),
+            "]".repeat(MAX_MODULEINFO_JSON5_DEPTH + 1)
+        );
+        assert!(check_json5_nesting_depth(&over_limit, MAX_MODULEINFO_JSON5_DEPTH).is_err());
+    }
+
+    #[test]
+    fn json5_depth_guard_ignores_brackets_in_strings_and_comments() {
+        let brackets = "[".repeat(MAX_MODULEINFO_JSON5_DEPTH * 2);
+        let input = format!(
+            r#"{{
+                // {brackets}
+                /* {brackets} */
+                "Name": "{brackets}\"escaped\\{brackets}",
+                'Single': '{brackets}\'escaped\\{brackets}',
+                "Classes": [
+                    {{
+                        "CID": "0123456789ABCDEF0123456789ABCDEF",
+                        "Category": "Audio Module Class",
+                        "Name": "Depth Safe",
+                    }},
+                ],
+            }}"#
+        );
+        let parsed = parse_moduleinfo_json5(&input).expect("valid json5 with bracket strings");
+        assert_eq!(parsed.classes.len(), 1);
+    }
+
+    #[test]
+    fn deeply_nested_moduleinfo_takes_malformed_fallback_path() {
+        let bundle = temp_bundle_dir("deep-nesting");
+        let moduleinfo = bundle
+            .join("Contents")
+            .join("Resources")
+            .join("moduleinfo.json");
+        let payload = format!(
+            "{}{}",
+            "{".repeat(MAX_MODULEINFO_JSON5_DEPTH + 64),
+            "}".repeat(MAX_MODULEINFO_JSON5_DEPTH + 64)
+        );
+        fs::write(&moduleinfo, payload).expect("moduleinfo should be written");
+
+        assert!(!moduleinfo_declares_component_class(
+            &bundle,
+            "0123456789ABCDEF0123456789ABCDEF"
+        ));
+
+        let error = read_vst3_factory_snapshot(&bundle, Vst3HostPlatform::MacOs)
+            .expect_err("bundle without binary should fail after fallback");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().contains("invalid VST3 moduleinfo.json")
+                && error.to_string().contains("factory fallback failed"),
+            "unexpected fallback error: {error}"
+        );
+
+        let _ = fs::remove_dir_all(&bundle);
+    }
 }

@@ -5,13 +5,17 @@ use signal_dsp_stretch::{
     StretchCorpusAssetRequirement, StretchCorpusListeningSource, STRETCH_CORPUS_MANIFEST,
 };
 use symphonia::core::{
-    audio::SampleBuffer as SymphoniaSampleBuffer,
-    codecs::{DecoderOptions as SymphoniaDecoderOptions, CODEC_TYPE_NULL},
+    codecs::{
+        audio::{
+            well_known::CODEC_ID_VORBIS, AudioDecoderOptions as SymphoniaDecoderOptions,
+            CODEC_ID_NULL_AUDIO,
+        },
+        CodecParameters as SymphoniaCodecParameters,
+    },
     errors::Error as SymphoniaError,
-    formats::FormatOptions as SymphoniaFormatOptions,
+    formats::{probe::Hint as SymphoniaHint, FormatOptions as SymphoniaFormatOptions},
     io::MediaSourceStream,
     meta::MetadataOptions as SymphoniaMetadataOptions,
-    probe::Hint as SymphoniaHint,
 };
 
 use crate::args::ReportArgs;
@@ -147,34 +151,51 @@ fn decode_symphonia_source_audio(
     if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
         hint.with_extension(extension);
     }
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             media_stream,
-            &SymphoniaFormatOptions::default(),
-            &SymphoniaMetadataOptions::default(),
+            SymphoniaFormatOptions::default(),
+            SymphoniaMetadataOptions::default(),
         )
         .map_err(|error| format!("failed to probe source {}: {error}", path.display()))?;
-    let mut format = probed.format;
-    let track = format
+    let (track_id, codec_params) = format
         .tracks()
         .iter()
-        .find(|track| track.codec_params.codec != CODEC_TYPE_NULL)
+        .find_map(|track| match &track.codec_params {
+            Some(SymphoniaCodecParameters::Audio(params))
+                if params.codec != CODEC_ID_NULL_AUDIO =>
+            {
+                Some((track.id, params))
+            }
+            _ => None,
+        })
         .ok_or_else(|| format!("source {} has no supported audio track", path.display()))?;
-    let track_id = track.id;
+    // Symphonia 0.6 trims encoder delay and padding by default; 0.5 did not.
+    // Keep gapless off so MP3/Vorbis end padding stays untrimmed as in 0.5.
+    // For Vorbis, 0.5 always discarded packet 0 (Vorbis I §4.3.7 overlap-add
+    // priming), whereas 0.6 only clears it when `gapless` is enabled, so drop
+    // the first decoded packet on Vorbis tracks to match 0.5.
+    let is_vorbis = codec_params.codec == CODEC_ID_VORBIS;
+    let mut skip_vorbis_priming_packet = is_vorbis;
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &SymphoniaDecoderOptions::default())
+        .make_audio_decoder(
+            codec_params,
+            &SymphoniaDecoderOptions::default().gapless(false),
+        )
         .map_err(|error| format!("failed to create decoder for {}: {error}", path.display()))?;
     let mut sample_rate_hz = None;
     let mut output_channels = None;
     let mut samples = Vec::new();
     let mut frames = 0usize;
+    let mut interleaved = Vec::<f32>::new();
     loop {
         if frame_limit > 0 && frames >= frame_limit {
             break;
         }
         let packet = match format.next_packet() {
-            Ok(packet) => packet,
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
             Err(SymphoniaError::IoError(error))
                 if error.kind() == std::io::ErrorKind::UnexpectedEof =>
             {
@@ -182,11 +203,12 @@ fn decode_symphonia_source_audio(
             }
             Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
+                skip_vorbis_priming_packet = is_vorbis;
                 continue;
             }
             Err(error) => return Err(format!("failed to read {}: {error}", path.display())),
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = match decoder.decode(&packet) {
@@ -194,17 +216,20 @@ fn decode_symphonia_source_audio(
             Err(SymphoniaError::DecodeError(_)) => continue,
             Err(error) => return Err(format!("failed to decode {}: {error}", path.display())),
         };
-        let spec = *decoded.spec();
-        let actual_channels = spec.channels.count();
-        if actual_channels == 0 || spec.rate == 0 {
+        if skip_vorbis_priming_packet {
+            skip_vorbis_priming_packet = false;
+            continue;
+        }
+        let actual_channels = decoded.spec().channels().count();
+        let rate = decoded.spec().rate();
+        if actual_channels == 0 || rate == 0 {
             continue;
         }
         let channels = actual_channels.clamp(1, 2);
-        sample_rate_hz.get_or_insert(spec.rate);
+        sample_rate_hz.get_or_insert(rate);
         output_channels.get_or_insert(channels as u16);
-        let mut buffer = SymphoniaSampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-        buffer.copy_interleaved_ref(decoded);
-        for frame in buffer.samples().chunks(actual_channels) {
+        decoded.copy_to_vec_interleaved(&mut interleaved);
+        for frame in interleaved.chunks(actual_channels) {
             if frame_limit > 0 && frames >= frame_limit {
                 break;
             }
@@ -280,5 +305,55 @@ pub(crate) fn integer_sample_scale(bits_per_sample: u16) -> f32 {
         1.0
     } else {
         2_f32.powi(i32::from(bits_per_sample) - 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fnv1a_f32(samples: &[f32]) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for &sample in samples {
+            for byte in sample.to_bits().to_le_bytes() {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        hash
+    }
+
+    fn runtime_fixture(name: &str) -> StretchCorpusListeningSource {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../signal-runtime/tests/fixtures")
+            .join(name);
+        StretchCorpusListeningSource {
+            case_id: "fixture".into(),
+            source_path: path.display().to_string(),
+            source_label: name.into(),
+            license_title: "MIT".into(),
+            license_url: String::new(),
+            provenance_url: String::new(),
+        }
+    }
+
+    #[test]
+    fn listening_vorbis_decode_matches_symphonia_0_5_frame_count_and_checksum() {
+        let source = runtime_fixture("symphonia_tone.ogg");
+        let decoded = decode_listening_source_audio(&source, 0).expect("vorbis should decode");
+        assert_eq!(decoded.sample_rate_hz, 44_100);
+        assert_eq!(decoded.channels, 2);
+        assert_eq!(decoded.analyzed_frames(), 5_120);
+        assert_eq!(fnv1a_f32(&decoded.samples), 0x31b7_72f6_a702_14a1);
+    }
+
+    #[test]
+    fn listening_mp3_decode_matches_symphonia_0_5_frame_count_and_checksum() {
+        let source = runtime_fixture("symphonia_tone.mp3");
+        let decoded = decode_listening_source_audio(&source, 0).expect("mp3 should decode");
+        assert_eq!(decoded.sample_rate_hz, 44_100);
+        assert_eq!(decoded.channels, 2);
+        assert_eq!(decoded.analyzed_frames(), 5_760);
+        assert_eq!(fnv1a_f32(&decoded.samples), 0x61bb_5f3f_61d0_801d);
     }
 }
