@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -157,45 +157,82 @@ impl Drop for SandboxBrokerEnvGuard {
 /// timeouts never cover compilation. Tests must not invoke Cargo to obtain
 /// the broker.
 ///
-/// Cargo uplifts binaries to `<target-dir>/<profile>`, but test executables
-/// stay under the build directory, whose layout varies by toolchain and is
-/// separate from the target directory under Oxide. So each ancestor of the
-/// test executable is tried both as the profile directory itself and as a
-/// profile name under `CARGO_TARGET_DIR` and the workspace `target/`.
+/// Cargo uplifts binaries to `<target-dir>[/<triple>]/<profile>`, while test
+/// executables live under the build directory, whose layout varies by
+/// toolchain and is separate from the target directory under Oxide. When
+/// `CARGO_TARGET_DIR` is set, only that target directory is searched (resolved
+/// against the workspace root when relative) so stale binaries in
+/// `<workspace>/target` are never picked up.
 fn sandbox_broker_binary() -> &'static Path {
     static BROKER: OnceLock<PathBuf> = OnceLock::new();
     BROKER.get_or_init(|| {
         let test_exe = std::env::current_exe().expect("test executable path should resolve");
-        let broker_name = format!("signal-plugin-sandbox{}", std::env::consts::EXE_SUFFIX);
-        let target_dirs: Vec<PathBuf> = std::env::var_os("CARGO_TARGET_DIR")
-            .map(PathBuf::from)
-            .into_iter()
-            .chain([workspace_root().join("target")])
-            .collect();
+        let workspace = workspace_root();
+        let cargo_target_dir = std::env::var_os("CARGO_TARGET_DIR").filter(|v| !v.is_empty());
+        let cargo_build_target = std::env::var_os("CARGO_BUILD_TARGET").filter(|v| !v.is_empty());
 
-        let mut candidates = Vec::new();
-        for dir in test_exe.ancestors().skip(1) {
+        resolve_sandbox_broker_binary(
+            &test_exe,
+            &workspace,
+            cargo_target_dir.as_deref(),
+            cargo_build_target.as_deref(),
+        )
+        .unwrap_or_else(|| {
+            panic!(
+                "sandbox broker binary not found next to {}; run the workspace \
+                 tests (`effigy test`) or build it first with \
+                 `oxide build -p signal-plugin-sandbox`",
+                test_exe.display()
+            )
+        })
+    })
+}
+
+pub(crate) fn resolve_sandbox_broker_binary(
+    test_exe: &Path,
+    workspace_root: &Path,
+    cargo_target_dir: Option<&OsStr>,
+    cargo_build_target: Option<&OsStr>,
+) -> Option<PathBuf> {
+    let broker_name = format!("signal-plugin-sandbox{}", std::env::consts::EXE_SUFFIX);
+    let explicit_target_dir = cargo_target_dir.filter(|v| !v.is_empty());
+    let target_dir = match explicit_target_dir {
+        Some(dir) => {
+            let path = PathBuf::from(dir);
+            if path.is_absolute() {
+                path
+            } else {
+                workspace_root.join(path)
+            }
+        }
+        None => workspace_root.join("target"),
+    };
+    let explicit_triple = cargo_build_target.filter(|v| !v.is_empty());
+
+    let mut candidates = Vec::new();
+    for dir in test_exe.ancestors().skip(1) {
+        if explicit_target_dir.is_none() {
             candidates.push(dir.join(&broker_name));
-            if let Some(profile) = dir.file_name() {
-                for target_dir in &target_dirs {
-                    candidates.push(target_dir.join(profile).join(&broker_name));
+        }
+        if let Some(profile) = dir.file_name() {
+            if let Some(triple) = explicit_triple {
+                candidates.push(target_dir.join(triple).join(profile).join(&broker_name));
+            } else {
+                candidates.push(target_dir.join(profile).join(&broker_name));
+                if let Some(triple) = dir.parent().and_then(Path::file_name) {
+                    candidates.push(target_dir.join(triple).join(profile).join(&broker_name));
                 }
             }
         }
+    }
 
-        candidates
-            .iter()
-            .find(|candidate| candidate.is_file())
-            .cloned()
-            .unwrap_or_else(|| {
-                panic!(
-                    "sandbox broker binary not found next to {}; run the workspace \
-                     tests (`effigy test`) or build it first with \
-                     `oxide build -p signal-plugin-sandbox`",
-                    test_exe.display()
-                )
-            })
-    })
+    candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .map(|path| {
+            path.canonicalize()
+                .expect("sandbox broker binary path should canonicalize")
+        })
 }
 
 fn workspace_root() -> PathBuf {
