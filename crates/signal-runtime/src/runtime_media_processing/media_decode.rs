@@ -4,7 +4,10 @@ use hound::SampleFormat as HoundSampleFormat;
 use signal_primitives::{AudioBuffer, ChannelLayout, SampleRate};
 use symphonia::core::{
     codecs::{
-        audio::{AudioDecoderOptions as SymphoniaDecoderOptions, CODEC_ID_NULL_AUDIO},
+        audio::{
+            well_known::CODEC_ID_VORBIS, AudioDecoderOptions as SymphoniaDecoderOptions,
+            CODEC_ID_NULL_AUDIO,
+        },
         CodecParameters as SymphoniaCodecParameters,
     },
     errors::Error as SymphoniaError,
@@ -136,7 +139,12 @@ pub(crate) fn decode_runtime_media_asset_with_symphonia(
             )
         })?;
     // Symphonia 0.6 trims encoder delay and padding by default; 0.5 did not.
-    // Keep the untrimmed output so decoded frames stay unchanged.
+    // Keep gapless off so MP3/Vorbis end padding stays untrimmed as in 0.5.
+    // For Vorbis, 0.5 always discarded packet 0 (Vorbis I §4.3.7 overlap-add
+    // priming), whereas 0.6 only clears it when `gapless` is enabled, so drop
+    // the first decoded packet on Vorbis tracks to match 0.5.
+    let is_vorbis = codec_params.codec == CODEC_ID_VORBIS;
+    let mut skip_vorbis_priming_packet = is_vorbis;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(
             codec_params,
@@ -167,6 +175,7 @@ pub(crate) fn decode_runtime_media_asset_with_symphonia(
             }
             Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
+                skip_vorbis_priming_packet = is_vorbis;
                 continue;
             }
             Err(error) => {
@@ -195,6 +204,10 @@ pub(crate) fn decode_runtime_media_asset_with_symphonia(
                 ));
             }
         };
+        if skip_vorbis_priming_packet {
+            skip_vorbis_priming_packet = false;
+            continue;
+        }
         let actual_channels = decoded.spec().channels().count();
         let output_channels = actual_channels.clamp(1, 2);
         if sample_rate.is_none() {
@@ -233,4 +246,60 @@ pub(crate) fn decode_runtime_media_asset_with_symphonia(
         channels,
         samples,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fnv1a_f32(samples: &[f32]) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for &sample in samples {
+            for byte in sample.to_bits().to_le_bytes() {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        hash
+    }
+
+    fn fixture_path(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(name)
+    }
+
+    #[test]
+    fn ogg_vorbis_decode_matches_symphonia_0_5_frame_count_and_checksum() {
+        let buffer = decode_runtime_media_asset_with_symphonia(
+            &fixture_path("symphonia_tone.ogg"),
+            "fixture:vorbis",
+        )
+        .expect("vorbis fixture should decode");
+        assert_eq!(buffer.sample_rate(), SampleRate(44_100));
+        assert_eq!(buffer.channels(), ChannelLayout::Stereo);
+        // Symphonia 0.5.5 emitted 5120 frames (10240 interleaved samples):
+        // packet 0 priming discarded, end padding kept untrimmed.
+        assert_eq!(buffer.frames().as_usize(), 5_120);
+        assert_eq!(buffer.samples().len(), 10_240);
+        assert_eq!(fnv1a_f32(buffer.samples()), 0x31b7_72f6_a702_14a1);
+    }
+
+    #[test]
+    fn mp3_decode_matches_symphonia_0_5_frame_count_and_checksum() {
+        let buffer = decode_runtime_media_asset_with_symphonia(
+            &fixture_path("symphonia_tone.mp3"),
+            "fixture:mp3",
+        )
+        .expect("mp3 fixture should decode");
+        assert_eq!(buffer.sample_rate(), SampleRate(44_100));
+        assert_eq!(buffer.channels(), ChannelLayout::Stereo);
+        // Symphonia 0.5.5 emitted 5760 frames (11520 interleaved samples) with
+        // LAME encoder delay/padding untrimmed; 0.6.1 with gapless(false) is
+        // bit-identical to 0.5.5.
+        assert_eq!(buffer.frames().as_usize(), 5_760);
+        assert_eq!(buffer.samples().len(), 11_520);
+        assert_eq!(fnv1a_f32(buffer.samples()), 0x61bb_5f3f_61d0_801d);
+    }
 }
