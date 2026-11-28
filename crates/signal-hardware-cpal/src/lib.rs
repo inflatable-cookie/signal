@@ -110,9 +110,40 @@ pub fn default_output_device_name() -> Option<String> {
         .and_then(|device| device_name(&device))
 }
 
-/// OS-reported device name. cpal 0.18 dropped `Device::name()`; the
-/// description carries the same OS name string.
+/// Persisted device selector string matching cpal 0.16's `Device::name()` where
+/// cpal 0.18 exposes it:
+/// - CoreAudio and WASAPI/ASIO: `description().name()` matches 0.16 directly.
+/// - ALSA: `device.id().id()` carries the PCM ID (`"default"`, `"pipewire"`,
+///   `"hw:CARD=...,DEV=..."`, `"plughw:CARD=...,DEV=..."`), avoiding 0.18's
+///   `"Default Audio Device"` default mismatch and `hw:`/`plughw:` first-line
+///   description collisions.
+/// - Null: `"null"`, matching 0.16.
 pub(crate) fn device_name(device: &cpal::Device) -> Option<String> {
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+    ))]
+    if let Ok(id) = device.id() {
+        if id.host() == cpal::HostId::Alsa {
+            return Some(id.id().to_owned());
+        }
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_vendor = "apple",
+        target_os = "android",
+    )))]
+    if let Ok(id) = device.id() {
+        if id.host().name() == "Null" {
+            return Some("null".to_owned());
+        }
+    }
     device
         .description()
         .ok()
@@ -217,9 +248,8 @@ fn negotiate_config(
 /// owner thread, which drops the stream on the thread that built it.
 struct CpalOutputStream {
     state: Arc<AtomicU8>,
-    /// Most recent fatal cpal stream error. The error callback parks it here
-    /// without allocating or blocking; `last_error` formats it on the
-    /// caller's thread.
+    /// First fatal cpal stream error. The error callback parks it here without
+    /// allocating or blocking; `last_error` formats it on the caller's thread.
     last_error: stream_error::ErrorSlot,
     /// Most recent callback→DAC latency in µs, stored by the data callback
     /// from cpal's `OutputCallbackInfo` timestamps. 0 = not yet observed.
@@ -233,7 +263,7 @@ struct CpalOutputStream {
 
 impl OutputStreamHandle for CpalOutputStream {
     fn state(&self) -> OutputStreamState {
-        match self.state.load(Ordering::Relaxed) {
+        match self.state.load(Ordering::Acquire) {
             STATE_RUNNING => OutputStreamState::Running,
             STATE_STOPPED => OutputStreamState::Stopped,
             _ => OutputStreamState::Faulted,
@@ -270,8 +300,8 @@ impl Drop for CpalOutputStream {
         if let Some(owner) = self.owner.take() {
             let _ = owner.join();
         }
-        if self.state.load(Ordering::Relaxed) == STATE_RUNNING {
-            self.state.store(STATE_STOPPED, Ordering::Relaxed);
+        if self.state.load(Ordering::Acquire) == STATE_RUNNING {
+            self.state.store(STATE_STOPPED, Ordering::Release);
         }
     }
 }
@@ -365,8 +395,8 @@ impl OutputStreamBackend for CpalOutputBackend {
                         // Park until the handle drops (sender disconnects).
                         let _ = stop_rx.recv();
                         drop(stream);
-                        if thread_state.load(Ordering::Relaxed) == STATE_RUNNING {
-                            thread_state.store(STATE_STOPPED, Ordering::Relaxed);
+                        if thread_state.load(Ordering::Acquire) == STATE_RUNNING {
+                            thread_state.store(STATE_STOPPED, Ordering::Release);
                         }
                     }
                     Err(error) => {

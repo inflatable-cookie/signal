@@ -166,8 +166,8 @@ impl InputStreamBackend for CpalInputBackend {
                         // Park until the handle drops (sender disconnects).
                         let _ = stop_rx.recv();
                         drop(stream);
-                        if thread_state.load(Ordering::Relaxed) == STATE_RUNNING {
-                            thread_state.store(STATE_STOPPED, Ordering::Relaxed);
+                        if thread_state.load(Ordering::Acquire) == STATE_RUNNING {
+                            thread_state.store(STATE_STOPPED, Ordering::Release);
                         }
                     }
                     Err(error) => {

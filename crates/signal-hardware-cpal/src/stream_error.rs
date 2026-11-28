@@ -11,7 +11,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Most recent fatal stream error, formatted on demand by the handle.
+/// First fatal stream error, formatted on demand by the handle.
 pub(crate) type ErrorSlot = Arc<Mutex<Option<cpal::Error>>>;
 
 /// Whether `kind` ends the stream. Xruns, refused realtime promotion, and an
@@ -25,8 +25,10 @@ fn is_fatal(kind: cpal::ErrorKind) -> bool {
     )
 }
 
-/// Build the cpal error callback for one stream. A fatal error stores
-/// `faulted` into `state` and records the error in `slot`.
+/// Build the cpal error callback for one stream. The first fatal error records
+/// its detail in `slot` (if empty) before publishing `faulted` into `state`
+/// with `Release` ordering so callers polling `state` with `Acquire` see the
+/// recorded detail once the slot lock has been released.
 pub(crate) fn error_callback(
     state: Arc<AtomicU8>,
     faulted: u8,
@@ -36,15 +38,20 @@ pub(crate) fn error_callback(
         if !is_fatal(error.kind()) {
             return;
         }
-        state.store(faulted, Ordering::Relaxed);
-        // `try_lock` never blocks. If the handle is reading the slot at this
-        // instant the detail is dropped, but the fault still stands. Moving
-        // the error in does not allocate; replacing an earlier detail can
-        // free its owned message, which only happens after the stream has
-        // already faulted.
-        if let Ok(mut detail) = slot.try_lock() {
-            *detail = Some(error);
+        if state.load(Ordering::Acquire) == faulted {
+            return;
         }
+        // Record the detail before publishing `faulted` so any handle that
+        // observes `Faulted` via `Acquire` sees the completed write after the
+        // mutex is unlocked. `try_lock` never blocks, and only filling an
+        // empty slot preserves the root cause without dropping a replaced
+        // error on the realtime thread.
+        if let Ok(mut detail) = slot.try_lock() {
+            if detail.is_none() {
+                *detail = Some(error);
+            }
+        }
+        state.store(faulted, Ordering::Release);
     }
 }
 
@@ -79,7 +86,7 @@ mod tests {
         ] {
             callback(kind.into());
         }
-        assert_eq!(state.load(Ordering::Relaxed), RUNNING);
+        assert_eq!(state.load(Ordering::Acquire), RUNNING);
         assert_eq!(last_error(&slot), None);
     }
 
@@ -90,7 +97,7 @@ mod tests {
             cpal::ErrorKind::DeviceNotAvailable,
             "Device disconnected",
         ));
-        assert_eq!(state.load(Ordering::Relaxed), FAULTED);
+        assert_eq!(state.load(Ordering::Acquire), FAULTED);
         assert_eq!(last_error(&slot).as_deref(), Some("Device disconnected"));
     }
 
@@ -98,7 +105,71 @@ mod tests {
     fn stream_invalidation_faults() {
         let (state, slot, mut callback) = callback_with_state();
         callback(cpal::ErrorKind::StreamInvalidated.into());
-        assert_eq!(state.load(Ordering::Relaxed), FAULTED);
+        assert_eq!(state.load(Ordering::Acquire), FAULTED);
         assert!(last_error(&slot).is_some());
+    }
+
+    #[test]
+    fn first_fatal_error_wins_and_is_not_overwritten() {
+        let (state, slot, mut callback) = callback_with_state();
+        callback(cpal::Error::with_message(
+            cpal::ErrorKind::DeviceNotAvailable,
+            "root cause",
+        ));
+        callback(cpal::Error::with_message(
+            cpal::ErrorKind::StreamInvalidated,
+            "follow-up error",
+        ));
+        assert_eq!(state.load(Ordering::Acquire), FAULTED);
+        assert_eq!(last_error(&slot).as_deref(), Some("root cause"));
+    }
+
+    #[test]
+    fn existing_slot_detail_is_not_overwritten_even_before_faulted_state() {
+        let (state, slot, mut callback) = callback_with_state();
+        *slot.lock().expect("slot lock") = Some(cpal::Error::with_message(
+            cpal::ErrorKind::DeviceNotAvailable,
+            "earlier detail",
+        ));
+        callback(cpal::Error::with_message(
+            cpal::ErrorKind::StreamInvalidated,
+            "later detail",
+        ));
+        assert_eq!(state.load(Ordering::Acquire), FAULTED);
+        assert_eq!(last_error(&slot).as_deref(), Some("earlier detail"));
+    }
+
+    #[test]
+    fn contended_slot_still_faults_without_blocking() {
+        let (state, slot, mut callback) = callback_with_state();
+        let guard = slot.lock().expect("slot lock");
+        callback(cpal::Error::with_message(
+            cpal::ErrorKind::DeviceNotAvailable,
+            "contended error",
+        ));
+        drop(guard);
+        assert_eq!(state.load(Ordering::Acquire), FAULTED);
+        assert_eq!(last_error(&slot), None);
+    }
+
+    #[test]
+    fn detail_is_visible_once_faulted_state_is_observed() {
+        for _ in 0..500 {
+            let (state, slot, mut callback) = callback_with_state();
+            let reader_state = Arc::clone(&state);
+            let reader_slot = Arc::clone(&slot);
+            let reader = std::thread::spawn(move || {
+                while reader_state.load(Ordering::Acquire) != FAULTED {
+                    std::hint::spin_loop();
+                }
+                last_error(&reader_slot)
+            });
+            callback(cpal::Error::with_message(
+                cpal::ErrorKind::DeviceNotAvailable,
+                "root cause",
+            ));
+            let observed = reader.join().expect("reader thread should finish");
+            assert_eq!(observed.as_deref(), Some("root cause"));
+        }
     }
 }

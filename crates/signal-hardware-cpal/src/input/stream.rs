@@ -30,9 +30,8 @@ pub(crate) fn copy_selected_channels(
 /// owner thread, which drops the stream on the thread that built it.
 pub(crate) struct CpalInputStream {
     pub(crate) state: Arc<AtomicU8>,
-    /// Most recent fatal cpal stream error. The error callback parks it here
-    /// without allocating or blocking; `last_error` formats it on the
-    /// caller's thread.
+    /// First fatal cpal stream error. The error callback parks it here without
+    /// allocating or blocking; `last_error` formats it on the caller's thread.
     pub(crate) last_error: stream_error::ErrorSlot,
     /// Most recent ADC→callback latency in µs, stored by the data callback
     /// from cpal's `InputCallbackInfo` timestamps. 0 = not yet observed.
@@ -46,7 +45,7 @@ pub(crate) struct CpalInputStream {
 
 impl InputStreamHandle for CpalInputStream {
     fn state(&self) -> InputStreamState {
-        match self.state.load(Ordering::Relaxed) {
+        match self.state.load(Ordering::Acquire) {
             STATE_RUNNING => InputStreamState::Running,
             STATE_STOPPED => InputStreamState::Stopped,
             _ => InputStreamState::Faulted,
@@ -83,8 +82,8 @@ impl Drop for CpalInputStream {
         if let Some(owner) = self.owner.take() {
             let _ = owner.join();
         }
-        if self.state.load(Ordering::Relaxed) == STATE_RUNNING {
-            self.state.store(STATE_STOPPED, Ordering::Relaxed);
+        if self.state.load(Ordering::Acquire) == STATE_RUNNING {
+            self.state.store(STATE_STOPPED, Ordering::Release);
         }
     }
 }

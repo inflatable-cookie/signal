@@ -72,11 +72,13 @@ pub type OutputRenderFn = Box<dyn FnMut(&mut [f32]) + Send + 'static>;
 ///
 /// # Buffer-size changes
 ///
-/// Backends do not renegotiate a live stream's buffer size. On cpal
-/// backends, an OS- or user-driven buffer-size change surfaces as a stream
-/// fault ([`OutputStreamState::Faulted`]): hosts recover through their
-/// existing fault path — drop the handle, reopen, and reinstall/replay. No
-/// special buffer-size handling exists or is needed.
+/// Backends do not renegotiate a live stream's buffer size through this
+/// contract. On cpal 0.18, JACK resizes its callback buffer transparently
+/// without faulting the stream (the render callback receives slices sized to
+/// the new server buffer), while backends that invalidate the stream on a
+/// buffer-size or format change surface it as a stream fault
+/// ([`OutputStreamState::Faulted`]), which hosts recover through their
+/// existing fault path — drop the handle, reopen, and reinstall/replay.
 pub trait OutputStreamHandle: Send {
     /// Current lifecycle state of the stream.
     fn state(&self) -> OutputStreamState;
