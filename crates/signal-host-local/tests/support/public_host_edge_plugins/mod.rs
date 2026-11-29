@@ -5,7 +5,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Mutex, MutexGuard, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, MutexGuard, OnceLock,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -142,7 +145,14 @@ fn temp_scan_root(label: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("clock should be after epoch")
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("signal-public-host-local-{label}-scan-{unique}"));
+    // macOS clocks tick in microseconds, so two tests can read the same
+    // timestamp; the process id and a counter keep each root distinct.
+    static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT_ROOT.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "signal-public-host-local-{label}-scan-{}-{unique}-{sequence}",
+        std::process::id()
+    ));
     fs::create_dir_all(&root).expect("public local scan root should be created");
     root
 }
