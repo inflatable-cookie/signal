@@ -14,9 +14,13 @@ set -euo pipefail
 release_repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$release_repo_root"
 
-# Scratch stays off the internal disk: a unique folder per run under the
-# Stash drive, removed on exit. SIGNAL_SCRATCH_BASE overrides the location.
-release_scratch_base=${SIGNAL_SCRATCH_BASE:-/Volumes/Stash/scratch/signal}
+# A unique scratch folder per run, removed on exit. AGENTS_SCRATCH_DIR (from the
+# ignored .agents.local.env) puts it somewhere machine-specific; otherwise it
+# goes in system temp.
+if [[ -z ${AGENTS_SCRATCH_DIR:-} && -f .agents.local.env ]]; then
+  AGENTS_SCRATCH_DIR=$(sed -n 's/^AGENTS_SCRATCH_DIR=//p' .agents.local.env | tail -n 1)
+fi
+release_scratch_base=${AGENTS_SCRATCH_DIR:-${TMPDIR:-/tmp}}
 mkdir -p "$release_scratch_base"
 release_tmp=$(mktemp -d "$release_scratch_base/source-consumer.XXXXXX")
 trap 'rm -rf "$release_tmp"' EXIT
