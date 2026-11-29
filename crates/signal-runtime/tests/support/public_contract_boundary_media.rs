@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use signal_runtime::{
@@ -45,8 +46,11 @@ pub(crate) fn public_media_fixture_path(label: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("clock should be monotonic enough for test files")
         .as_nanos();
+    // macOS clocks tick in microseconds; the counter keeps same-tick paths distinct.
+    static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
     std::env::temp_dir().join(format!(
-        "signal-runtime-public-media-{label}-{}-{unique}.wav",
+        "signal-runtime-public-media-{label}-{}-{unique}-{sequence}.wav",
         std::process::id()
     ))
 }
