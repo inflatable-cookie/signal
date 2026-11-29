@@ -9,6 +9,16 @@ registry upload.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Changed
+- **Breaking:** The minimum supported Rust version is now 1.97.1. Consumers must upgrade rustc; development uses Rust 1.100.0.
+- Upgraded cpal to 0.18. Xruns, refused realtime promotion, and automatic default-device reroutes no longer fault streams; the error callback is realtime-safe.
+- Upgraded symphonia to 0.6. Decoded frame counts and untrimmed encoder padding match 0.5; AAC and Vorbis output may differ by sub-LSB float rounding.
+- **Breaking for raw CLAP callers:** `LoadedClapEntry::plugin_factory` exposes a clap-sys type; consumers using it must migrate to clap-sys 0.6.
+- Upgraded clap-sys to 0.6, libloading to 0.9, and json5 to 1.x. VST3 module metadata parsing now guards nesting depth; Linux and Windows loader errors retain their messages.
+- Refreshed compatible dependencies and fixed sandbox broker lookup in host-local tests.
+
 ## [0.1.1] - 2026-08-06
 
 ### Changed
