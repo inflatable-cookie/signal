@@ -15,8 +15,8 @@ release_repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$release_repo_root"
 
 # Scratch stays off the internal disk: a unique folder per run under the
-# Builds drive, removed on exit.
-release_scratch_base=/Volumes/Builds/scratch/signal
+# Stash drive, removed on exit. SIGNAL_SCRATCH_BASE overrides the location.
+release_scratch_base=${SIGNAL_SCRATCH_BASE:-/Volumes/Stash/scratch/signal}
 mkdir -p "$release_scratch_base"
 release_tmp=$(mktemp -d "$release_scratch_base/source-consumer.XXXXXX")
 trap 'rm -rf "$release_tmp"' EXIT
