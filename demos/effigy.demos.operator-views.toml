@@ -8,6 +8,8 @@
 # Artifacts: demos/receipts/plugin-sandbox-lifecycle.view.html,
 # demos/scenarios/plugin-sandbox-lifecycle.default.md
 [tasks."demo:plugin-sandbox-lifecycle"]
+group = "Demos"
+description = "Exercise sandbox broker start, timeout recovery, and shutdown."
 run = [
   { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
   { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },
@@ -25,6 +27,8 @@ run = [
 # Artifacts: demos/receipts/runtime-recovery-inspector.view.html,
 # demos/scenarios/runtime-recovery-inspector.default.md
 [tasks."demo:runtime-recovery-inspector"]
+group = "Demos"
+description = "Inspect supervisor readiness, watchdog, degraded outcomes, and faults."
 run = [
   { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
   { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },
@@ -35,23 +39,6 @@ run = [
   { run = "bun -e \"await Bun.file('demos/receipts/runtime-recovery-inspector.receipt.json').json()\"" },
 ]
 
-# Signal Hardware Topology Diagnostics Demo: captures native local-host and
-# simulated server-host hardware posture through the existing summary-driven task
-# (headless; covers signal-hardware).
-# Receipt: demos/receipts/hardware-topology-diagnostics.receipt.json
-# Artifacts: demos/receipts/hardware-topology-diagnostics.view.html,
-# demos/scenarios/hardware-topology-diagnostics.default.md
-[tasks."demo:hardware-topology-diagnostics"]
-run = [
-  { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
-  { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },
-  { run = "bun -e \"await Bun.file('demos/templates/demo-receipt.example.json').json()\"" },
-  { run = "bun -e \"await Bun.file('demos/coverage-matrix.json').json()\"" },
-  { run = "bun -e \"await Bun.file('demos/manifests/hardware-topology-diagnostics.demo.json').json()\"" },
-  { run = "oxide exec -- bun run demos/scripts/run_hardware_topology_diagnostics_demo.ts" },
-  { run = "bun -e \"await Bun.file('demos/receipts/hardware-topology-diagnostics.receipt.json').json()\"" },
-]
-
 # Signal Graph Execution Inspector Demo: wraps the existing multichannel,
 # sidechain, multi-bus, and spatial graph proof surfaces through one shared task
 # (headless; covers signal-primitives, signal-graph).
@@ -59,6 +46,8 @@ run = [
 # Artifacts: demos/receipts/graph-execution-inspector.view.html,
 # demos/scenarios/graph-execution-inspector.default.md
 [tasks."demo:graph-execution-inspector"]
+group = "Demos"
+description = "Inspect multichannel, sidechain, multibus, and spatial graph execution."
 run = [
   { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
   { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },
@@ -76,6 +65,8 @@ run = [
 # Artifacts: demos/receipts/dsp-processing-lab.view.html,
 # demos/scenarios/dsp-processing-lab.default.md
 [tasks."demo:dsp-processing-lab"]
+group = "Demos"
+description = "Exercise stretch, marker analysis, and transform artifacts."
 run = [
   { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
   { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },
@@ -95,6 +86,8 @@ run = [
 # Artifacts: demos/receipts/analysis-feature-inspector.view.html,
 # demos/scenarios/analysis-feature-inspector.default.md
 [tasks."demo:analysis-feature-inspector"]
+group = "Demos"
+description = "Inspect rhythm, tonal, loudness, character, and semantic analysis."
 run = [
   { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
   { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },

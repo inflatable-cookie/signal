@@ -1,14 +1,14 @@
 [tasks]
-"qa:docs:links" = "effigy docs check links"
-"qa:docs:agent-defaults" = "effigy docs check forbidden AGENTS.md README.md docs/README.md --forbid '--repo .'"
-"qa:docs:headings" = "effigy docs check headings docs/README.md --require-heading '## Read by topic'"
-"qa:docs:knowledge" = "effigy docs check headings docs/knowledge/README.md --require-heading '# Signal knowledge'"
-"qa:northstar" = [
+"qa:docs:links" = { run = "effigy docs check links", visibility = "internal" }
+"qa:docs:agent-defaults" = { run = "effigy docs check forbidden AGENTS.md README.md docs/README.md --forbid '--repo .'", group = "Docs", description = "Check shared agent instructions for repository-local overrides.", visibility = "public" }
+"qa:docs:headings" = { run = "effigy docs check headings docs/README.md --require-heading '## Read by topic'", visibility = "internal" }
+"qa:docs:knowledge" = { run = "effigy docs check headings docs/knowledge/README.md --require-heading '# Signal knowledge'", visibility = "internal" }
+"qa:northstar" = { run = [
   { task = "qa:docs:headings" },
   { task = "qa:docs:knowledge" },
-]
-"qa:docs" = [
+], group = "Docs", description = "Check required headings in the docs indexes.", visibility = "public" }
+"qa:docs" = { run = [
   { task = "qa:docs:links" },
   { task = "qa:docs:agent-defaults" },
   { task = "qa:northstar" },
-]
+], group = "Docs", description = "Check documentation links, agent defaults, and headings.", visibility = "public" }

@@ -2,7 +2,7 @@
 alias = "signal"
 
 [manifest]
-minimum_effigy_version = "0.7.0"
+minimum_effigy_version = "0.17.0"
 include = [
   "docs/effigy.tasks.docs.toml",
   "demos/effigy.demos.toml",
@@ -22,44 +22,44 @@ run = "oxide test --workspace --no-run"
 platform = "linux-any"
 
 [tasks]
-"bootstrap:deps" = "oxide fetch"
+"bootstrap:deps" = { run = "oxide fetch", visibility = "internal" }
 # Cheap orientation for `effigy doctor`. Build stays in validate — never put
 # the workspace build in health.
-health = [{ task = "fmt" }]
-validate = [
+health = { run = [{ task = "fmt" }], group = "Validate", description = "Run a lightweight workspace formatting check." }
+validate = { run = [
   { task = "build" },
   { task = "fmt" },
   { task = "test compile" },
   { task = "check:docs" },
-]
-qa = [
+], group = "Validate", description = "Build, format, check compilation, and check public API docs." }
+qa = { run = [
   { task = "validate" },
   { task = "qa:docs" },
-]
+], group = "Validate", description = "Run Signal validation followed by documentation QA." }
 # Keep build, fmt, lint and release:* local for native AU/CoreMIDI coverage and
 # local toolchains.
-build = "oxide build --workspace"
-fmt = "oxide fmt --all -- --check"
+build = { run = "oxide build --workspace", group = "Validate", description = "Build all Signal workspace crates." }
+fmt = { run = "oxide fmt --all -- --check", group = "Validate", description = "Check formatting across the Rust workspace." }
 # Wall-clock soak lane: SIGNAL_SOAK_TESTS isn't forwarded to Barge, and this
 # suite measures host throughput.
-"test:soak" = "SIGNAL_SOAK_TESTS=1 nice -n 5 oxide test -p signal-hardware -p signal-plugin-bridge -p signal-render-plane -- --test-threads=1"
+"test:soak" = { run = "SIGNAL_SOAK_TESTS=1 nice -n 5 oxide test -p signal-hardware -p signal-plugin-bridge -p signal-render-plane -- --test-threads=1", group = "Test", description = "Run serial hardware, plugin-bridge, and render-plane soak tests." }
 # Release-only gates. Both make claims CI does not: the floor gate needs a
 # second rustup toolchain installed, and the source-consumer gate builds a
 # throwaway crate against a git source. Runnable standalone so a finding can be
 # chased without driving a whole release.
-"release:floor" = "bash scripts/check-release-floor.sh"
-"release:source-consumer" = "bash scripts/verify-source-consumer.sh"
-"release:gates" = [
+"release:floor" = { run = "bash scripts/check-release-floor.sh", group = "Release", description = "Check Signal's declared Rust version floor.", visibility = "public" }
+"release:source-consumer" = { run = "bash scripts/verify-source-consumer.sh", group = "Release", description = "Build a temporary consumer against Signal's Git source.", visibility = "public" }
+"release:gates" = { run = [
   { task = "release:floor" },
   { task = "release:source-consumer" },
-]
+], group = "Release", description = "Run the standalone release floor and source-consumer checks." }
 # Sandbox broker is not consumable as a normal Cargo dependency on stable
 # Cargo. Provision a host-local executable, then point consumers at it via
 # SIGNAL_PLUGIN_SANDBOX_BROKER_COMMAND (docs/reference/consuming-signal.md).
-"broker:provision" = "bash scripts/provision-sandbox-broker.sh"
-"broker:prove-prebuilt-contract" = "bash scripts/prove-sandbox-broker-prebuilt-contract.sh"
-lint = "nice -n 5 oxide clippy --workspace --all-targets --all-features --jobs $(( $(sysctl -n hw.ncpu) - 2 )) -- -D warnings"
-"lint:no-features" = "nice -n 5 oxide clippy --workspace --all-targets --no-default-features --jobs $(( $(sysctl -n hw.ncpu) - 2 )) -- -D warnings"
+"broker:provision" = { run = "bash scripts/provision-sandbox-broker.sh", group = "Broker", description = "Provision the host-local sandbox broker executable." }
+"broker:prove-prebuilt-contract" = { run = "bash scripts/prove-sandbox-broker-prebuilt-contract.sh", group = "Broker", description = "Verify consumers can use a prebuilt sandbox broker." }
+lint = { run = "nice -n 5 oxide clippy --workspace --all-targets --all-features --jobs $(( $(sysctl -n hw.ncpu) - 2 )) -- -D warnings", group = "Validate", description = "Run Clippy across all targets and features, denying warnings." }
+"lint:no-features" = { run = "nice -n 5 oxide clippy --workspace --all-targets --no-default-features --jobs $(( $(sysctl -n hw.ncpu) - 2 )) -- -D warnings", group = "Validate", description = "Run Clippy without default features, denying warnings." }
 # No `dev` task: signal-host-local is a library (its binary died in g10.005).
 # Use the runnable examples instead:
 #   oxide run -p signal-hardware-cpal --example tone
@@ -68,3 +68,6 @@ lint = "nice -n 5 oxide clippy --workspace --all-targets --all-features --jobs $
 [tasks."check:docs"]
 run = "RUSTFLAGS='-D missing-docs' oxide check --workspace --lib"
 platform = "linux-any"
+group = "Docs"
+description = "Check public library APIs for missing documentation."
+visibility = "public"
