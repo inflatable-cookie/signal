@@ -13,8 +13,13 @@ include = [
 setup = ["bootstrap:deps"]
 
 [test.suites]
-compile = "oxide test --workspace --no-run"
+# Keep nextest local: it needs AU/CoreMIDI coverage and a real ALSA device for
+# the CPAL output smoke test.
 nextest = "oxide nextest run --workspace"
+
+[test.suites.compile]
+run = "oxide test --workspace --no-run"
+platform = "linux-x86_64"
 
 [tasks]
 "bootstrap:deps" = "oxide fetch"
@@ -31,13 +36,12 @@ qa = [
   { task = "validate" },
   { task = "qa:docs" },
 ]
+# Keep build, fmt, lint and release:* local for native AU/CoreMIDI coverage and
+# local toolchains.
 build = "oxide build --workspace"
-"check:docs" = "RUSTFLAGS='-D missing-docs' oxide check --workspace --lib"
 fmt = "oxide fmt --all -- --check"
-# Wall-clock soak lane. Single-threaded on purpose: these tests assert
-# sustained real-time throughput, and running them beside the rest of the
-# suite creates the contention that makes them fail. Local only -- shared CI
-# runners cannot support a throughput claim.
+# Wall-clock soak lane: SIGNAL_SOAK_TESTS isn't forwarded to Barge, and this
+# suite measures host throughput.
 "test:soak" = "SIGNAL_SOAK_TESTS=1 nice -n 5 oxide test -p signal-hardware -p signal-plugin-bridge -p signal-render-plane -- --test-threads=1"
 # Release-only gates. Both make claims CI does not: the floor gate needs a
 # second rustup toolchain installed, and the source-consumer gate builds a
@@ -60,3 +64,7 @@ lint = "nice -n 5 oxide clippy --workspace --all-targets --all-features --jobs $
 # Use the runnable examples instead:
 #   oxide run -p signal-hardware-cpal --example tone
 #   oxide run -p signal-render-plane --example render_soak
+
+[tasks."check:docs"]
+run = "RUSTFLAGS='-D missing-docs' oxide check --workspace --lib"
+platform = "linux-x86_64"
