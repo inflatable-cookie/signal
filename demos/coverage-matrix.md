@@ -1,7 +1,7 @@
 # Demo Coverage Matrix
 
 Status: active
-Updated: 2026-04-14
+Updated: 2026-12-02
 
 ## Purpose
 
@@ -17,15 +17,14 @@ workspace without overclaiming live demo coverage before `g09.012` and
   - `signal.demo.runtime.recovery-inspector`
   - `signal.demo.runtime.supervisor-boundary-companion`
   - `signal.demo.host.local-server-compare`
-  - `signal.demo.hardware.topology-diagnostics`
   - `signal.demo.macos.au-coreaudio-boundary`
   - `signal.demo.linux.lv2-backend-boundary`
   - `signal.demo.graph.execution-inspector`
   - `signal.demo.dsp.processing-lab`
   - `signal.demo.analysis.feature-inspector`
 - shared substrate is frozen under `demos/`
-- every active workspace crate is mapped to either a live demo manifest or an
-  explicit planned demo surface and milestone
+- every active workspace crate is mapped to a live demo manifest or an
+  explicit planned or deferred demo surface
 - historical `g09` logs and batch cards may still reference pre-Bun runner
   paths; the live authority is the current `demo:*` Effigy tasks plus the files
   under `demos/`
@@ -49,9 +48,6 @@ workspace without overclaiming live demo coverage before `g09.012` and
 - `signal.demo.host.local-server-compare`
   - crates: `signal-host-local`, `signal-host-server`
   - launch: `effigy demo:local-server-host-comparison`
-- `signal.demo.hardware.topology-diagnostics`
-  - crates: `signal-hardware`
-  - launch: `effigy demo:hardware-topology-diagnostics`
 - `signal.demo.macos.au-coreaudio-boundary`
   - crates: `signal-plugin-au`
   - launch: `effigy demo:macos-au-coreaudio-boundary`
@@ -69,6 +65,13 @@ workspace without overclaiming live demo coverage before `g09.012` and
     `signal-analysis-embed`, `signal-analysis-loudness`,
     `signal-analysis-rhythm`, `signal-analysis-tonal`
   - launch: `effigy demo:analysis-feature-inspector`
+
+## Deferred surfaces
+
+- `signal.demo.hardware.topology-diagnostics`
+  - deferred because its runner requires the removed `signal-host-server`
+    crate; no live Effigy task launches it
+  - existing receipt and rendered view remain historical evidence
 
 ## g09.015 closeout note
 
@@ -93,8 +96,8 @@ workspace without overclaiming live demo coverage before `g09.012` and
   runtime family is no longer receipt-only at the operator layer
 - the runtime supervisor boundary companion now includes a rendered companion
   view so the runtime family no longer has a receipt-only supervisor companion
-- the hardware topology diagnostics surface now includes a rendered companion
-  view so the hardware family is no longer receipt-only
+- the former hardware topology diagnostics surface gained a rendered companion
+  view; it is now deferred and its proof is historical
 - the local-versus-server host comparison surface now includes a rendered
   companion view so the host family is no longer receipt-only
 - the sandbox lifecycle surface now includes a rendered companion view so the
@@ -102,16 +105,19 @@ workspace without overclaiming live demo coverage before `g09.012` and
 - the macOS AU/CoreAudio and Linux LV2/backend platform surfaces now include
   rendered companion views, so the remaining platform-boundary gaps are no
   longer receipt-only
-- the operator-visible demo lane is now complete:
-  installed-plugin browsing, bounded plugin interaction, and rendered
-  companions together cover the active crate set without a heavier UI stack
+- at g09.015, the operator-visible demo lane covered the active crate set
+  through installed-plugin browsing, bounded plugin interaction, and rendered
+  companions; hardware topology proof is now deferred after its server-host
+  dependency was removed
 - the official non-interactive proof task uses one bounded fixture-backed scan
   so browser validation does not depend on arbitrary installed plugins being
   safe or fast to introspect
 
 ## Deferred After g09
 
-- none at the current demo-planning layer
+- `signal.demo.hardware.topology-diagnostics` is deferred because its runner
+  requires the removed `signal-host-server` crate; its receipt and rendered
+  view remain historical evidence
 
 ## Working rule
 
