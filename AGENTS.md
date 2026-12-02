@@ -51,11 +51,9 @@ resolve to one canonical directory. Stop on conflicting installs. Re-read its
 `SKILL.md` and confirm discovery in a fresh agent context after a refresh.
 Keep Signal selectors and guardrails here and in owning knowledge.
 
-The executable is separate: check `command -v effigy` and
-`effigy admission status --json` for schema `effigy.admission.status.v1`.
-If missing or unsupported, install an admission-capable Effigy build using
-Effigy's installation guidance before validation. Plain `effigy init` does
-not install the skill; do not restore a frozen project copy.
+The executable is separate from the skill: check `command -v effigy` and
+`effigy --version`. Plain `effigy init` does not install the skill; do not
+restore a frozen project copy.
 
 ## Validation
 
