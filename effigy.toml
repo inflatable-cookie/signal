@@ -19,7 +19,7 @@ nextest = "oxide nextest run --workspace"
 
 [test.suites.compile]
 run = "oxide test --workspace --no-run"
-platform = "linux-x86_64"
+platform = "linux-any"
 
 [tasks]
 "bootstrap:deps" = "oxide fetch"
@@ -67,4 +67,4 @@ lint = "nice -n 5 oxide clippy --workspace --all-targets --all-features --jobs $
 
 [tasks."check:docs"]
 run = "RUSTFLAGS='-D missing-docs' oxide check --workspace --lib"
-platform = "linux-x86_64"
+platform = "linux-any"
