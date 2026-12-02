@@ -1,6 +1,6 @@
 {
   "coverage_version": "signal.demo.coverage.v1",
-  "updated": "2026-04-11",
+  "updated": "2026-12-02",
   "active_workspace_crate_count": 24,
   "live_demo_manifests": [
     "signal.demo.plugin.sandbox-lifecycle",
@@ -8,7 +8,6 @@
     "signal.demo.runtime.recovery-inspector",
     "signal.demo.runtime.supervisor-boundary-companion",
     "signal.demo.host.local-server-compare",
-    "signal.demo.hardware.topology-diagnostics",
     "signal.demo.macos.au-coreaudio-boundary",
     "signal.demo.linux.lv2-backend-boundary",
     "signal.demo.graph.execution-inspector",
@@ -28,7 +27,8 @@
     "The graph execution inspector now includes a rendered operator companion view so the graph family is no longer receipt-only.",
     "The DSP processing lab now includes a rendered operator companion view so the DSP family is no longer receipt-only.",
     "The runtime recovery inspector and runtime supervisor boundary companion now include rendered operator companion views so the runtime family is no longer receipt-only.",
-    "The hardware topology diagnostics, local-server host comparison, and sandbox lifecycle surfaces now include rendered operator companion views so those families are no longer receipt-only.",
+    "The former hardware topology diagnostics surface gained a rendered operator view; it is now deferred and its proof is historical.",
+    "The hardware topology diagnostics manifest is deferred and excluded from the live list because its runner requires the removed signal-host-server crate; its receipt and view remain historical evidence.",
     "The macOS AU/CoreAudio and Linux LV2/backend platform surfaces now include rendered operator companion views, completing the operator-visible demo lane without a heavier UI stack."
   ],
   "crate_matrix": [

@@ -4,11 +4,11 @@
   "title": "Signal Hardware Topology Diagnostics Demo",
   "domain": "hardware",
   "kind": "shared-domain-demo",
-  "status": "active",
+  "status": "deferred",
   "launch": {
-    "command": "effigy demo:hardware-topology-diagnostics",
+    "command": "No active launch command; this manifest is deferred.",
     "owner_surface": "effigy-task",
-    "notes": "Runs the existing local and server host binaries, captures their current hardware-facing summary fields, and emits a rendered operator companion without redesigning host output."
+    "notes": "Deferred because the runner requires signal-host-server, which was removed from the workspace; no Effigy task launches this surface."
   },
   "covered_crates": [
     "signal-hardware"
@@ -17,7 +17,7 @@
     {
       "id": "signal.demo.hardware.topology-diagnostics.default",
       "title": "Native And Simulated Hardware Diagnostics Bootstrap",
-      "summary": "Captures native CoreAudio posture from the local host and simulated Linux backend posture from the server host through their existing summary lines.",
+      "summary": "Historical hardware topology proof retained after its server-host dependency was removed.",
       "notes_path": "demos/scenarios/hardware-topology-diagnostics.default.md"
     }
   ],
@@ -26,18 +26,15 @@
     "view_path": "demos/receipts/hardware-topology-diagnostics.view.html",
     "operator_notes_path": "demos/scenarios/hardware-topology-diagnostics.default.md",
     "capture": "json-receipt-rendered-view-and-operator-notes",
-    "notes": "This hardware surface stays inside the current host binaries and records their existing device supervision, backend, endpoint, and external-I/O truth while adding a rendered operator companion."
+    "notes": "The receipt and rendered view are retained as historical evidence; they are not produced by a live task."
   },
   "known_exclusions": [
-    "Plugin capability browsing remains deferred to a later g09.012 planning decision.",
-    "The simulated Linux backend side comes from signal-host-server summary output and does not claim native Linux device ownership.",
-    "This demo does not redesign host binary output or add a hardware control surface."
+    "The runner requires signal-host-server, which was removed from the workspace.",
+    "No active Effigy task launches this deferred hardware surface."
   ],
   "expected_checks": [
-    "The local host reports native CoreAudio backend and output endpoint posture.",
-    "The server host reports simulated Linux backend session posture and explicit external-I/O/device-supervision truth.",
-    "The receipt keeps native-versus-simulated differences explicit instead of flattening them.",
-    "The rendered companion view makes native-versus-simulated posture visually inspectable without reading the raw receipt first.",
-    "signal-hardware only moves to live coverage because this manifest and receipt exist."
+    "The deferred manifest is excluded from the live demo manifest list.",
+    "The manifest and operator scenario no longer advertise the removed selector.",
+    "Existing receipt and rendered-view files remain historical evidence."
   ]
 }

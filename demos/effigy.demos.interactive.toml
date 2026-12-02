@@ -8,6 +8,8 @@
 # Receipt: demos/receipts/plugin-capability-browser.receipt.json
 # Artifacts: demos/scenarios/plugin-capability-browser.default.md
 [tasks."demo:plugin-capability-browser"]
+group = "Demos"
+description = "Inspect discovered plugin capabilities and create proof receipts."
 run = [
   { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
   { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },

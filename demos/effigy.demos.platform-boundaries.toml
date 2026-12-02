@@ -8,6 +8,8 @@
 # Artifacts: demos/receipts/macos-au-coreaudio-boundary.view.html,
 # demos/scenarios/macos-au-coreaudio-boundary.default.md
 [tasks."demo:macos-au-coreaudio-boundary"]
+group = "Demos"
+description = "Prove the macOS Audio Unit and CoreAudio boundary."
 run = [
   { run = "bun -e \"await Bun.file('demos/manifest.schema.json').json()\"" },
   { run = "bun -e \"await Bun.file('demos/templates/demo-manifest.example.json').json()\"" },

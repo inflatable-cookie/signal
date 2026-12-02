@@ -136,7 +136,6 @@ operator memory.
   - `signal.demo.runtime.recovery-inspector`
   - `signal.demo.runtime.supervisor-boundary-companion`
   - `signal.demo.host.local-server-compare`
-  - `signal.demo.hardware.topology-diagnostics`
   - `signal.demo.graph.execution-inspector`
   - `signal.demo.dsp.processing-lab`
 
@@ -146,3 +145,6 @@ operator memory.
 - Effigy owns discovery and launch through `effigy demo:<name>` tasks
 - the current live set stays intentionally small and explicit rather than
   widening into product shells or ad hoc utility scripts
+- `signal.demo.hardware.topology-diagnostics` is deferred because its runner
+  requires the removed `signal-host-server` crate; its receipt and view remain
+  historical evidence, with no active task to launch it
